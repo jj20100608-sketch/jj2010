@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="ko" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KICKOFF 3D | 세계 축구 경기장 & 월드컵 인터랙티브 맵</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Three.js (3D 지구본 렌더링) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <!-- Google Fonts: Plus Jakarta Sans & Pretendard -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+
+    <style>
+        /* 디자인 시스템 커스텀 스타일 */
+        :root {
+            --bg-right: #141414;
+            --sec-01: #F9F9F9;
+            --sec-02: #F2845C;
+            --sec-03: #62B6E5;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', 'Pretendard', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            background-color: var(--bg-right);
+            color: #111111;
+        }
+
+        /* 배경 워터마크 대형 숫자 (Stroke 효과) */
+        .watermark-number {
+            font-size: clamp(130px, 16vw, 220px);
+            font-weight: 800;
+            line-height: 0.85;
+            color: transparent;
+            -webkit-text-stroke: 1.5px rgba(0, 0, 0, 0.12);
+            user-select: none;
+            pointer-events: none;
+            letter-spacing: -0.04em;
+        }
+
+        /* CTA 버튼 화살표 호버 인터랙션 */
+        .cta-link:hover .cta-arrow {
+            transform: translateX(6px);
+        }
+        .cta-arrow {
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        /* 3D 지구본 외곽 궤도 링 (Orbit Ring) */
+        .orbit-ring {
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 9999px;
+            pointer-events: none;
+        }
+        .orbit-arc {
+            border: 2px solid transparent;
+            border-top-color: #ffffff;
+            border-right-color: rgba(255, 255, 255, 0.6);
+            border-radius: 9999px;
+            animation: spinSlow 24s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes spinSlow {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* 플로팅 글래스 카드 애니메이션 */
+        .stadium-card {
+            background: rgba(20, 20, 20, 0.88);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+            transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        /* 핀 버튼 펄스 애니메이션 */
+        @keyframes pulseRing {
+            0% { transform: scale(0.8); opacity: 0.9; }
+            100% { transform: scale(2.4); opacity: 0; }
+        }
+        .pin-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 9999px;
+            border: 1.5px solid currentColor;
+            animation: pulseRing 2s infinite;
+        }
+
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #141414;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-black selection:text-white">
+
+    <!-- 상단 고정 글로벌 헤더 (좌측 로고 & 우측 메뉴) -->
+    <header class="fixed top-0 left-0 w-full z-50 pointer-events-none flex justify-between items-center px-6 md:px-14 py-6">
+        <!-- 좌측 로고 (배경색에 따라 텍스트 색상 반전) -->
+        <a href="#section-01" class="pointer-events-auto flex items-center gap-3 group">
+            <div id="logo-circle" class="w-9 h-9 rounded-full border-2 border-[#111111] flex items-center justify-center font-extrabold text-xs tracking-tighter transition-colors duration-300">
+                3D
+            </div>
+            <span id="logo-text" class="font-bold text-sm tracking-tight text-[#111111] transition-colors duration-300">
+                KICKOFF<span class="font-normal opacity-70">Atlas</span>
+            </span>
+        </a>
+
+        <!-- 우측 고정 다크 영역 상단 메뉴 버튼 -->
+        <div class="pointer-events-auto flex items-center gap-4">
+            <span class="hidden sm:inline-block text-[11px] font-bold tracking-[0.15em] uppercase text-white/80">Menu</span>
+            <button id="menu-toggle-btn" aria-label="메뉴 열기" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex flex-col items-center justify-center gap-1.5 transition">
+                <span class="w-4 h-0.5 bg-white block"></span>
+                <span class="w-4 h-0.5 bg-white block"></span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 전체 화면 내비게이션 드로어 모달 -->
+    <div id="nav-drawer" class="fixed inset-0 z-50 bg-[#141414]/95 backdrop-blur-lg text-white hidden flex-col justify-between p-8 md:p-16 transition-opacity duration-300">
+        <div class="flex justify-between items-center">
+            <span class="text-xs font-bold tracking-[0.2em] uppercase text-white/50">Navigation & Quick Jump</span>
+            <button id="menu-close-btn" class="px-4 py-2 rounded-full border border-white/20 text-xs font-bold tracking-widest uppercase hover:bg-white hover:text-black transition">
+                CLOSE ✕
+            </button>
+        </div>
+
+        <nav class="grid grid-cols-1 md:grid-cols-3 gap-8 my-auto">
+            <a href="#section-01" class="nav-jump-link group p-6 rounded-2xl border border-white/10 hover:border-[#F9F9F9] transition">
+                <span class="text-xs font-bold tracking-widest text-white/40 block mb-2">01 / WORLD CUP</span>
+                <h3 class="text-2xl md:text-3xl font-extrabold group-hover:translate-x-2 transition-transform">역대 월드컵 개최지</h3>
+                <p class="text-sm text-white/60 mt-2">2002 한일 월드컵부터 2022 카타르까지 전설의 결승 구장 탐험</p>
+            </a>
+            <a href="#section-02" class="nav-jump-link group p-6 rounded-2xl border border-white/10 hover:border-[#F2845C] transition">
+                <span class="text-xs font-bold tracking-widest text-[#F2845C] block mb-2">02 / EUROPE LEAGUES</span>
+                <h3 class="text-2xl md:text-3xl font-extrabold group-hover:translate-x-2 transition-transform">유럽 5대 리그 성지</h3>
+                <p class="text-sm text-white/60 mt-2">토트넘 홋스퍼 스타디움, 캄프 누, 산 시로 등 빅클럽 홈구장</p>
+            </a>
+            <a href="#section-03" class="nav-jump-link group p-6 rounded-2xl border border-white/10 hover:border-[#62B6E5] transition">
+                <span class="text-xs font-bold tracking-widest text-[#62B6E5] block mb-2">03 / ICONIC FINALS</span>
+                <h3 class="text-2xl md:text-3xl font-extrabold group-hover:translate-x-2 transition-transform">기적의 명승부 데이터</h3>
+                <p class="text-sm text-white/60 mt-2">이스탄불의 기적, 웸블리 결승전 등 역사를 바꾼 경기 스코어</p>
+            </a>
+        </nav>
+
+        <div class="flex flex-wrap justify-between items-center text-xs text-white/40 border-t border-white/10 pt-6">
+            <span>High School 1st Grade Web Portfolio Project</span>
+            <span>Interactive 3D Globe Visualization (Three.js + Tailwind CSS)</span>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         우측 고정 35% 다크 캔버스 & 중앙 65% 경계선을 가로지르는 3D 지구본 레이어
+         ===================================================================== -->
+    <!-- 데스크톱 우측 고정 다크 패널 (35%) -->
+    <div class="hidden lg:block fixed top-0 right-0 w-[35%] h-screen bg-[#141414] z-0 pointer-events-none"></div>
+
+    <!-- 고정된 인터랙티브 3D 지구본 컨테이너 (65% 경계선 위에 중첩 배치) -->
+    <div id="globe-wrapper" class="fixed top-[52%] lg:top-1/2 left-1/2 lg:left-[65%] -translate-x-1/2 -translate-y-1/2 z-20 w-[310px] h-[310px] sm:w-[400px] sm:h-[400px] lg:w-[500px] lg:h-[500px] flex items-center justify-center pointer-events-auto">
+        
+        <!-- 외곽 궤도 가이드 링 -->
+        <div class="orbit-ring absolute inset-0"></div>
+        <div class="orbit-arc absolute inset-0"></div>
+
+        <!-- Three.js WebGL 캔버스 -->
+        <canvas id="globe-canvas" class="w-full h-full rounded-full cursor-grab active:cursor-grabbing"></canvas>
+
+        <!-- 3D 좌표 투영 HTML 핀 컨테이너 -->
+        <div id="pins-container" class="absolute inset-0 pointer-events-none overflow-visible"></div>
+
+        <!-- 플로팅 구장 상세 데이터 카드 (지구본 좌측으로 삐져나오는 레이어드 디자인) -->
+        <div id="stadium-card" class="stadium-card absolute -left-4 sm:-left-16 lg:-left-28 top-1/2 -translate-y-1/2 w-[275px] sm:w-[310px] rounded-2xl p-5 text-white border border-white/15 z-30">
+            <!-- 상단 태그 & 닫기/다음 버튼 -->
+            <div class="flex items-center justify-between mb-2">
+                <span id="card-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-[#F2845C] text-white">
+                    WORLD CUP 2002
+                </span>
+                <div class="flex items-center gap-1">
+                    <button id="prev-stadium-btn" title="이전 구장" class="w-6 h-6 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center text-xs transition">‹</button>
+                    <button id="next-stadium-btn" title="다음 구장" class="w-6 h-6 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center text-xs transition">›</button>
+                </div>
+            </div>
+
+            <!-- 경기장 이름 & 도시 -->
+            <h3 id="card-title" class="text-lg sm:text-xl font-extrabold tracking-tight leading-snug">
+                서울 월드컵 경기장
+            </h3>
+            <p id="card-city" class="text-xs text-white/60 mt-0.5 flex items-center gap-1.5">
+                <span>🇰🇷 대한민국, 서울</span>
+            </p>
+
+            <!-- 주요 경기 결과 하이라이트 박스 -->
+            <div id="card-match-box" class="mt-3 p-3 rounded-xl bg-white/5 border border-white/10">
+                <div class="text-[10px] uppercase tracking-wider text-white/50 font-bold mb-1">핵심 명경기 결과</div>
+                <div id="card-match" class="text-xs sm:text-sm font-bold text-white leading-snug">
+                    한국 2 : 1 이탈리아 (16강 연장 골든골)
+                </div>
+            </div>
+
+            <!-- 수용 인원 및 개장 연도 스펙 -->
+            <div class="mt-3 pt-3 border-t border-white/10 grid grid-cols-2 gap-2 text-xs">
+                <div>
+                    <span class="text-white/45 block text-[10px] uppercase">수용 인원</span>
+                    <span id="card-capacity" class="font-bold text-white">66,704 명</span>
+                </div>
+                <div>
+                    <span class="text-white/45 block text-[10px] uppercase">홈팀 / 비고</span>
+                    <span id="card-team" class="font-bold text-white truncate block">FC 서울 / 국가대표</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 우측 하단 고정 캡션 & 데이터 출처 정보 아이콘 (ⓘ) -->
+    <div class="fixed bottom-6 right-6 lg:right-10 z-40 flex items-center gap-3 text-white">
+        <div class="text-right">
+            <span id="globe-caption-sub" class="block text-[10px] uppercase tracking-widest text-white/40">Interactive 3D Globe</span>
+            <span id="globe-caption-title" class="text-xs font-bold tracking-wide text-white/90">드래그하여 지구본 회전 · 핀 클릭</span>
+        </div>
+        <div class="relative group">
+            <button id="info-btn" aria-label="데이터 안내" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white hover:text-black text-xs font-bold flex items-center justify-center transition">
+                i
+            </button>
+            <!-- 호버 툴팁 -->
+            <div class="absolute bottom-10 right-0 w-64 p-3.5 rounded-xl bg-[#1E1E1E] border border-white/15 text-xs text-white/80 shadow-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 pointer-events-none">
+                <p class="font-bold text-white mb-1">데이터 시각화 안내</p>
+                <p class="leading-relaxed text-[11px]">실제 위도·경도 좌표를 3D 구체 벡터로 변환하여 세계 주요 축구 경기장의 위치를 매핑했습니다.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         메인 스크롤 콘텐츠 영역 (좌측 65% 컬러 섹션 + 유기적 웨이브 전환)
+         ===================================================================== -->
+    <main class="relative z-10 w-full lg:w-[65%]">
+
+        <!-- SECTION 01: 역대 월드컵 개최지 (Pure Off-White #F9F9F9) -->
+        <section id="section-01" data-category="worldcup" data-index="01" class="min-h-screen bg-[#F9F9F9] text-[#111111] relative flex flex-col justify-between px-6 sm:px-14 lg:px-20 pt-28 pb-24">
+            
+            <!-- 상단 타이틀 & 본문 -->
+            <div class="max-w-md z-10">
+                <h1 class="text-4xl sm:text-5xl lg:text-[60px] font-extrabold leading-[1.06] tracking-[-0.03em] text-[#111111]">
+                    World Cup<br>
+                    Iconic Arenas
+                </h1>
+
+                <!-- 스텝퍼 + 본문 설명 -->
+                <div class="mt-8 flex flex-col sm:flex-row sm:items-start gap-5">
+                    <!-- Section Stepper -->
+                    <div class="flex items-center gap-3 pt-1 shrink-0">
+                        <span class="text-xs font-bold tracking-widest">01</span>
+                        <span class="w-10 h-[1px] bg-[#111111]/40 inline-block"></span>
+                        <span class="text-xs font-bold tracking-widest text-[#111111]/40">03</span>
+                    </div>
+
+                    <!-- Body Copy -->
+                    <div>
+                        <p class="text-[14px] sm:text-[15px] leading-[1.6] text-[#333333] max-w-[290px]">
+                            지구본을 직접 돌려 전 세계를 열광시킨 역대 FIFA 월드컵의 결승전 및 4강 개최 구장과 주요 경기 스코어를 한눈에 탐색하세요.
+                        </p>
+
+                        <!-- 필터 퀵 버튼 & CTA -->
+                        <div class="mt-6 flex flex-wrap items-center gap-4">
+                            <button onclick="selectCategory('worldcup')" class="cta-link inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] uppercase text-[#111111] border-b border-[#111111] pb-1">
+                                <span>월드컵 구장 보기</span>
+                                <span class="cta-arrow">→</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 모바일 전용 여백 확보 (지구본이 겹치지 않도록) -->
+            <div class="h-[340px] lg:hidden"></div>
+
+            <!-- 하단 워터마크 숫자 & 구장 리스트 칩 -->
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mt-8">
+                <div class="watermark-number">01</div>
+                <div class="flex flex-wrap gap-2 max-w-xs">
+                    <button onclick="focusStadiumById('seoul')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/5 hover:bg-black hover:text-white transition">🇰🇷 서울 2002</button>
+                    <button onclick="focusStadiumById('lusail')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/5 hover:bg-black hover:text-white transition">🇶🇦 루사일 2022</button>
+                    <button onclick="focusStadiumById('maracana')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/5 hover:bg-black hover:text-white transition">🇧🇷 마라카낭 2014</button>
+                </div>
+            </div>
+
+            <!-- 하단 유기적 웨이브 디바이더 (Section 01 -> Section 02 코랄 컬러 연결) -->
+            <div class="absolute bottom-0 left-0 w-full overflow-hidden leading-none pointer-events-none translate-y-[1px]">
+                <svg viewBox="0 0 1200 120" preserveAspectRatio="none" class="w-full h-[55px] sm:h-[85px]">
+                    <path d="M0,40 C320,130 680,-20 1200,50 L1200,120 L0,120 Z" fill="#F2845C"></path>
+                </svg>
+            </div>
+        </section>
+
+        <!-- SECTION 02: 유럽 5대 리그 성지 (Warm Coral #F2845C) -->
+        <section id="section-02" data-category="europe" data-index="02" class="min-h-screen bg-[#F2845C] text-[#111111] relative flex flex-col justify-between px-6 sm:px-14 lg:px-20 pt-28 pb-24">
+            
+            <div class="max-w-md z-10">
+                <h1 class="text-4xl sm:text-5xl lg:text-[60px] font-extrabold leading-[1.06] tracking-[-0.03em] text-[#111111]">
+                    European<br>
+                    Club Cathedrals
+                </h1>
+
+                <div class="mt-8 flex flex-col sm:flex-row sm:items-start gap-5">
+                    <div class="flex items-center gap-3 pt-1 shrink-0">
+                        <span class="text-xs font-bold tracking-widest">02</span>
+                        <span class="w-10 h-[1px] bg-[#111111]/40 inline-block"></span>
+                        <span class="text-xs font-bold tracking-widest text-[#111111]/40">03</span>
+                    </div>
+
+                    <div>
+                        <p class="text-[14px] sm:text-[15px] leading-[1.6] text-[#111111]/85 max-w-[290px]">
+                            손흥민의 토트넘 홋스퍼 스타디움부터 스페인의 캄프 누, 독일 알리안츠 아레나까지 유럽 빅클럽의 심장부를 데이터로 만나보세요.
+                        </p>
+
+                        <div class="mt-6">
+                            <button onclick="selectCategory('europe')" class="cta-link inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] uppercase text-[#111111] border-b border-[#111111] pb-1">
+                                <span>유럽 구장 필터링</span>
+                                <span class="cta-arrow">→</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="h-[340px] lg:hidden"></div>
+
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mt-8">
+                <div class="watermark-number">02</div>
+                <div class="flex flex-wrap gap-2 max-w-xs">
+                    <button onclick="focusStadiumById('tottenham')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/10 hover:bg-black hover:text-white transition">🏴󠁧󠁢󠁥󠁮󠁧󠁿 토트넘 스타디움</button>
+                    <button onclick="focusStadiumById('campnou')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/10 hover:bg-black hover:text-white transition">🇪🇸 캄프 누</button>
+                    <button onclick="focusStadiumById('allianz')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/10 hover:bg-black hover:text-white transition">🇩🇪 알리안츠 아레나</button>
+                </div>
+            </div>
+
+            <!-- 하단 유기적 웨이브 디바이더 (Section 02 -> Section 03 스카이 블루 연결) -->
+            <div class="absolute bottom-0 left-0 w-full overflow-hidden leading-none pointer-events-none translate-y-[1px]">
+                <svg viewBox="0 0 1200 120" preserveAspectRatio="none" class="w-full h-[55px] sm:h-[85px]">
+                    <path d="M0,70 C400,-10 800,120 1200,30 L1200,120 L0,120 Z" fill="#62B6E5"></path>
+                </svg>
+            </div>
+        </section>
+
+        <!-- SECTION 03: 전설의 챔스 결승 무대 (Sky Cyan #62B6E5) -->
+        <section id="section-03" data-category="finals" data-index="03" class="min-h-screen bg-[#62B6E5] text-[#111111] relative flex flex-col justify-between px-6 sm:px-14 lg:px-20 pt-28 pb-20">
+            
+            <div class="max-w-md z-10">
+                <h1 class="text-4xl sm:text-5xl lg:text-[60px] font-extrabold leading-[1.06] tracking-[-0.03em] text-[#111111]">
+                    Legendary<br>
+                    Final Nights
+                </h1>
+
+                <div class="mt-8 flex flex-col sm:flex-row sm:items-start gap-5">
+                    <div class="flex items-center gap-3 pt-1 shrink-0">
+                        <span class="text-xs font-bold tracking-widest">03</span>
+                        <span class="w-10 h-[1px] bg-[#111111]/40 inline-block"></span>
+                        <span class="text-xs font-bold tracking-widest text-[#111111]/40">03</span>
+                    </div>
+
+                    <div>
+                        <p class="text-[14px] sm:text-[15px] leading-[1.6] text-[#111111]/85 max-w-[290px]">
+                            UEFA 챔피언스리그 역사상 가장 극적인 역전승이 펼쳐졌던 이스탄불과 런던 웸블리 구장의 수용 인원과 결정적 스코어를 확인하세요.
+                        </p>
+
+                        <div class="mt-6">
+                            <button onclick="selectCategory('all')" class="cta-link inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] uppercase text-[#111111] border-b border-[#111111] pb-1">
+                                <span>전체 구장 모두 보기</span>
+                                <span class="cta-arrow">→</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="h-[340px] lg:hidden"></div>
+
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mt-8">
+                <div class="watermark-number">03</div>
+                <div class="flex flex-wrap gap-2 max-w-xs">
+                    <button onclick="focusStadiumById('wembley')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/10 hover:bg-black hover:text-white transition">🏴󠁧󠁢󠁥󠁮󠁧󠁿 웸블리 스타디움</button>
+                    <button onclick="focusStadiumById('istanbul')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/10 hover:bg-black hover:text-white transition">🇹🇷 아타튀르크 올림픽</button>
+                    <button onclick="focusStadiumById('sansiro')" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-black/10 hover:bg-black hover:text-white transition">🇮🇹 산 시로</button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- =====================================================================
+         JAVASCRIPT: 경기장 데이터, 3D 지구본(Three.js), 좌표 투영 및 인터랙션 로직
+         ===================================================================== -->
+    <script>
+        /**
+         * 1. 세계 주요 월드컵 & 유럽 축구 경기장 데이터셋
+         * 위도(lat), 경도(lon)를 기반으로 3D 지구본 표면에 정확한 핀을 배치합니다.
+         */
+        const STADIUMS = [
+            {
+                id: 'seoul',
+                category: 'worldcup',
+                badge: 'WORLD CUP 2002',
+                badgeColor: '#F2845C',
+                title: '서울 월드컵 경기장',
+                city: '대한민국, 서울',
+                flag: '🇰🇷',
+                lat: 37.5683,
+                lon: 126.8973,
+                capacity: '66,704 명',
+                team: '대한민국 대표팀 / FC서울',
+                match: '대한민국 2 : 1 이탈리아 (16강 안정환 골든골)'
+            },
+            {
+                id: 'lusail',
+                category: 'worldcup',
+                badge: 'WORLD CUP 2022 FINAL',
+                badgeColor: '#8A00D4',
+                title: '루사일 아이코닉 스타디움',
+                city: '카타르, 루사일',
+                flag: '🇶🇦',
+                lat: 25.4209,
+                lon: 51.4904,
+                capacity: '88,966 명',
+                team: '2022 월드컵 결승전 구장',
+                match: '아르헨티나 3 (4) : (2) 3 프랑스 (메시 첫 우승)'
+            },
+            {
+                id: 'maracana',
+                category: 'worldcup',
+                badge: 'WORLD CUP 1950 · 2014',
+                badgeColor: '#F2845C',
+                title: '에스타지우 두 마라카낭',
+                city: '브라질, 리우데자네이루',
+                flag: '🇧🇷',
+                lat: -22.9121,
+                lon: -43.2302,
+                capacity: '78,838 명',
+                team: '플라멩구 / 브라질 대표팀',
+                match: '독일 1 : 0 아르헨티나 (2014 결승 괴체 결승골)'
+            },
+            {
+                id: 'tottenham',
+                category: 'europe',
+                badge: 'PREMIER LEAGUE',
+                badgeColor: '#62B6E5',
+                title: '토트넘 홋스퍼 스타디움',
+                city: '영국, 런던',
+                flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+                lat: 51.6042,
+                lon: -0.0662,
+                capacity: '62,850 명',
+                team: '토트넘 홋스퍼 FC (손흥민)',
+                match: '손흥민 푸스카스상 원더골 & PL 득점왕 홈구장'
+            },
+            {
+                id: 'campnou',
+                category: 'europe',
+                badge: 'LA LIGA',
+                badgeColor: '#F2845C',
+                title: '스포티파이 캄프 누',
+                city: '스페인, 바르셀로나',
+                flag: '🇪🇸',
+                lat: 41.3809,
+                lon: 2.1228,
+                capacity: '99,354 명 (유럽 최대)',
+                team: 'FC 바르셀로나',
+                match: '바르셀로나 6 : 1 PSG (2017 캄프 누의 기적)'
+            },
+            {
+                id: 'allianz',
+                category: 'europe',
+                badge: 'BUNDESLIGA',
+                badgeColor: '#8A00D4',
+                title: '알리안츠 아레나',
+                city: '독일, 뮌헨',
+                flag: '🇩🇪',
+                lat: 48.2188,
+                lon: 11.6247,
+                capacity: '75,024 명',
+                team: 'FC 바이에른 뮌헨 (김민재)',
+                match: '2006 독일 월드컵 개막전 & UCL 결승 개최지'
+            },
+            {
+                id: 'wembley',
+                category: 'finals',
+                badge: 'UCL & EURO FINAL',
+                badgeColor: '#62B6E5',
+                title: '웸블리 스타디움',
+                city: '영국, 런던',
+                flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿',
+                lat: 51.5560,
+                lon: -0.2795,
+                capacity: '90,000 명',
+                team: '잉글랜드 국가대표팀',
+                match: '레알 마드리드 2 : 0 도르트문트 (2024 UCL 결승)'
+            },
+            {
+                id: 'istanbul',
+                category: 'finals',
+                badge: 'UCL 2005 · 2023 FINAL',
+                badgeColor: '#8A00D4',
+                title: '아타튀르크 올림픽 스타디움',
+                city: '튀르키예, 이스탄불',
+                flag: '🇹🇷',
+                lat: 41.0745,
+                lon: 28.7656,
+                capacity: '74,753 명',
+                team: '튀르키예 국가대표팀',
+                match: '리버풀 3 (3) : (2) 3 AC밀란 (이스탄불의 기적)'
+            },
+            {
+                id: 'sansiro',
+                category: 'finals',
+                badge: 'SERIE A · DERBY',
+                badgeColor: '#F2845C',
+                title: '산 시로 (주세페 메아차)',
+                city: '이탈리아, 밀라노',
+                flag: '🇮🇹',
+                lat: 45.4781,
+                lon: 9.1240,
+                capacity: '80,018 명',
+                team: 'AC 밀란 / 인터 밀란',
+                match: '1990 이탈리아 월드컵 개막전 & 밀라노 더비 성지'
+            }
+        ];
+
+        // 현재 선택된 구장 인덱스 및 카테고리 상태
+        let currentStadiumIndex = 0;
+        let activeCategory = 'all';
+
+        // Three.js 전역 변수
+        let scene, camera, renderer, globeGroup, earthMesh, atmosphereMesh;
+        const GLOBE_RADIUS = 100;
+        const pinElements = [];
+
+        // 사용자 드래그 회전 제어 변수
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let targetRotation = { x: 0.35, y: -2.2 }; // 초기 아시아/유럽 방향 바라보기
+        let autoRotate = true;
+
+        /**
+         * 위도(lat), 경도(lon)를 Three.js 3D 구면 좌표(Vector3)로 변환하는 함수
+         */
+        function latLonToVector3(lat, lon, radius) {
+            const phi = (90 - lat) * (Math.PI / 180);
+            const theta = (lon + 180) * (Math.PI / 180);
+
+            const x = -(radius * Math.sin(phi) * Math.cos(theta));
+            const z = (radius * Math.sin(phi) * Math.sin(theta));
+            const y = (radius * Math.cos(phi));
+
+            return new THREE.Vector3(x, y, z);
+        }
+
+        /**
+         * 절차적 캔버스 텍스처 생성 (외부 이미지 URL 없이 고품질 대륙 도트/그리드 지구본 구현)
+         */
+        function createProceduralEarthTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // 1. 깊은 다크 오션 배경
+            ctx.fillStyle = '#0D1117';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 2. 위도/경도 그리드 라인
+            ctx.strokeStyle = 'rgba(98, 182, 229, 0.14)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x <= canvas.width; x += 32) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= canvas.height; y += 32) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+
+            // 3. 주요 대륙 근사 폴리곤 (유럽, 아시아, 아프리카, 아메리카, 오세아니아)
+            const continents = [
+                // 유럽 (Europe)
+                [[480, 75], [560, 65], [595, 115], [555, 155], [485, 150], [470, 115]],
+                // 아시아 (Asia & Korea/Japan)
+                [[585, 70], [820, 75], [880, 140], [835, 225], [740, 245], [660, 215], [590, 165]],
+                // 한반도 & 일본 강조
+                [[845, 145], [860, 145], [860, 175], [845, 175]],
+                [[875, 140], [890, 140], [885, 180], [870, 180]],
+                // 아프리카 (Africa)
+                [[475, 165], [575, 170], [605, 255], [555, 360], [510, 355], [465, 245]],
+                // 북아메리카 (North America)
+                [[120, 75], [290, 70], [315, 145], [250, 215], [175, 195], [115, 130]],
+                // 남아메리카 (South America)
+                [[265, 245], [345, 265], [365, 345], [310, 445], [275, 435], [255, 315]],
+                // 오세아니아 (Australia)
+                [[795, 310], [895, 305], [910, 380], [810, 385]]
+            ];
+
+            // 대륙 영역 도트 패턴 채우기
+            continents.forEach(poly => {
+                ctx.save();
+                ctx.beginPath();
+                poly.forEach((pt, idx) => {
+                    if (idx === 0) ctx.moveTo(pt[0], pt[1]);
+                    else ctx.lineTo(pt[0], pt[1]);
+                });
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(98, 182, 229, 0.45)';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                // 내부 디지털 도트 매트릭스 효과
+                ctx.clip();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+                for (let dx = 0; dx < canvas.width; dx += 6) {
+                    for (let dy = 0; dy < canvas.height; dy += 6) {
+                        ctx.fillRect(dx, dy, 2, 2);
+                    }
+                }
+                ctx.restore();
+            });
+
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        /**
+         * Three.js 3D 지구본 초기화
+         */
+        function initGlobe() {
+            const canvas = document.getElementById('globe-canvas');
+            const wrapper = document.getElementById('globe-wrapper');
+
+            scene = new THREE.Scene();
+
+            const width = wrapper.clientWidth;
+            const height = wrapper.clientHeight;
+
+            camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 1000);
+            camera.position.z = 295;
+
+            renderer = new THREE.WebGLRenderer({
+                canvas: canvas,
+                antialias: true,
+                alpha: true
+            });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            globeGroup = new THREE.Group();
+            scene.add(globeGroup);
+
+            // 지구 구체 생성
+            const geometry = new THREE.SphereGeometry(GLOBE_RADIUS, 64, 64);
+            const material = new THREE.MeshPhongMaterial({
+                map: createProceduralEarthTexture(),
+                emissive: new THREE.Color(0x0b1622),
+                emissiveIntensity: 0.6,
+                shininess: 18
+            });
+            earthMesh = new THREE.Mesh(geometry, material);
+            globeGroup.add(earthMesh);
+
+            // 외곽 대기권 글로우 링 효과
+            const atmoGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.03, 48, 48);
+            const atmoMat = new THREE.MeshBasicMaterial({
+                color: 0x62B6E5,
+                transparent: true,
+                opacity: 0.08,
+                side: THREE.BackSide
+            });
+            atmosphereMesh = new THREE.Mesh(atmoGeo, atmoMat);
+            globeGroup.add(atmosphereMesh);
+
+            // 조명 세팅
+            const ambientLight = new THREE.AmbientLight(0xffffff, 1.3);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+            dirLight.position.set(150, 120, 200);
+            scene.add(dirLight);
+
+            // 경기장 핀 생성
+            createStadiumPins();
+
+            // 이벤트 리스너 등록 (마우스 & 터치 드래그)
+            setupInteractions(canvas);
+
+            // 리사이즈 대응
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        /**
+         * 각 경기장 좌표에 3D 마커 및 HTML 인터랙티브 핀 생성
+         */
+        function createStadiumPins() {
+            const container = document.getElementById('pins-container');
+            container.innerHTML = '';
+            pinElements.length = 0;
+
+            STADIUMS.forEach((stadium, idx) => {
+                const pos3D = latLonToVector3(stadium.lat, stadium.lon, GLOBE_RADIUS);
+
+                // HTML 오버레이 핀 버튼
+                const btn = document.createElement('button');
+                btn.className = 'pin-pulse pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full transition-transform duration-200 hover:scale-150 focus:outline-none';
+                btn.style.backgroundColor = stadium.badgeColor;
+                btn.style.color = stadium.badgeColor;
+                btn.setAttribute('aria-label', stadium.title);
+
+                // 핀 라벨 툴팁
+                const label = document.createElement('span');
+                label.className = 'hidden sm:inline-block absolute left-4 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded bg-black/80 text-white text-[10px] font-bold tracking-tight pointer-events-none border border-white/15';
+                label.textContent = stadium.title;
+                btn.appendChild(label);
+
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    selectStadium(idx, true);
+                });
+
+                container.appendChild(btn);
+                pinElements.push({
+                    element: btn,
+                    position: pos3D,
+                    stadium: stadium,
+                    index: idx
+                });
+            });
+        }
+
+        /**
+         * 3D 지구본 회전 상태에 맞춰 HTML 핀의 2D 화면 좌표 및 가시성(뒷면 숨김) 업데이트
+         */
+        function updatePinsPosition() {
+            const wrapper = document.getElementById('globe-wrapper');
+            const width = wrapper.clientWidth;
+            const height = wrapper.clientHeight;
+
+            // 카메라 방향 벡터
+            const cameraDirection = new THREE.Vector3();
+            camera.getWorldPosition(cameraDirection).normalize();
+
+            pinElements.forEach(item => {
+                // 지구본의 현재 회전이 적용된 월드 좌표 계산
+                const worldPos = item.position.clone().applyMatrix4(globeGroup.matrixWorld);
+                const normal = worldPos.clone().normalize();
+
+                // 카메라를 향하고 있는지 내적(Dot Product)으로 판별
+                const dot = normal.dot(cameraDirection);
+
+                // 카테고리 필터 체크
+                const isFilteredOut = activeCategory !== 'all' && item.stadium.category !== activeCategory;
+
+                if (dot > 0.15 && !isFilteredOut) {
+                    // 3D -> 2D 스크린 좌표 투영
+                    const projected = worldPos.clone().project(camera);
+                    const x = (projected.x * 0.5 + 0.5) * width;
+                    const y = (-(projected.y * 0.5) + 0.5) * height;
+
+                    item.element.style.display = 'block';
+                    item.element.style.left = `${x}px`;
+                    item.element.style.top = `${y}px`;
+                    item.element.style.opacity = Math.min(1, (dot - 0.1) * 2.5);
+
+                    // 현재 선택된 핀 강조
+                    if (item.index === currentStadiumIndex) {
+                        item.element.style.transform = 'translate(-50%, -50%) scale(1.45)';
+                        item.element.style.zIndex = '25';
+                    } else {
+                        item.element.style.transform = 'translate(-50%, -50%) scale(1)';
+                        item.element.style.zIndex = '15';
+                    }
+                } else {
+                    item.element.style.display = 'none';
+                }
+            });
+        }
+
+        /**
+         * 특정 경기장 선택 시 카드 UI 업데이트 및 지구본 카메라 포커싱
+         */
+        function selectStadium(index, focusGlobe = true) {
+            currentStadiumIndex = (index + STADIUMS.length) % STADIUMS.length;
+            const data = STADIUMS[currentStadiumIndex];
+
+            // 카드 애니메이션 효과
+            const card = document.getElementById('stadium-card');
+            card.style.opacity = '0.6';
+            card.style.transform = 'translateY(-46%) scale(0.97)';
+
+            setTimeout(() => {
+                document.getElementById('card-badge').textContent = data.badge;
+                document.getElementById('card-badge').style.backgroundColor = data.badgeColor;
+                document.getElementById('card-title').textContent = data.title;
+                document.getElementById('card-city').innerHTML = `<span>${data.flag} ${data.city}</span>`;
+                document.getElementById('card-match').textContent = data.match;
+                document.getElementById('card-capacity').textContent = data.capacity;
+                document.getElementById('card-team').textContent = data.team;
+
+                card.style.opacity = '1';
+                card.style.transform = 'translateY(-50%) scale(1)';
+            }, 140);
+
+            // 선택한 경기장이 정면에 오도록 목표 회전값 계산
+            if (focusGlobe) {
+                autoRotate = false;
+                const phi = (90 - data.lat) * (Math.PI / 180);
+                const theta = (data.lon + 180) * (Math.PI / 180);
+
+                // 구면 좌표를 정면(+Z)으로 향하게 하는 오일러 각도
+                targetRotation.y = -(theta - Math.PI / 2);
+                targetRotation.x = (Math.PI / 2 - phi) * 0.75;
+            }
+        }
+
+        // ID로 구장 선택 (하단 칩 버튼용)
+        window.focusStadiumById = function(id) {
+            const idx = STADIUMS.findIndex(s => s.id === id);
+            if (idx !== -1) {
+                activeCategory = 'all';
+                selectStadium(idx, true);
+            }
+        };
+
+        // 카테고리 필터링 (CTA 버튼 및 스크롤 연동)
+        window.selectCategory = function(category) {
+            activeCategory = category;
+            if (category !== 'all') {
+                const firstMatchIdx = STADIUMS.findIndex(s => s.category === category);
+                if (firstMatchIdx !== -1) {
+                    selectStadium(firstMatchIdx, true);
+                }
+            }
+        };
+
+        /**
+         * 마우스 및 터치 드래그 이벤트 설정
+         */
+        function setupInteractions(canvas) {
+            const onStart = (x, y) => {
+                isDragging = true;
+                autoRotate = false;
+                previousMousePosition = { x, y };
+            };
+
+            const onMove = (x, y) => {
+                if (!isDragging) return;
+                const deltaX = x - previousMousePosition.x;
+                const deltaY = y - previousMousePosition.y;
+
+                targetRotation.y += deltaX * 0.0065;
+                targetRotation.x += deltaY * 0.0065;
+
+                // 상하 회전 각도 제한 (극지방 뒤집힘 방지)
+                targetRotation.x = Math.max(-Math.PI / 2.4, Math.min(Math.PI / 2.4, targetRotation.x));
+
+                previousMousePosition = { x, y };
+            };
+
+            const onEnd = () => {
+                isDragging = false;
+            };
+
+            // 마우스 이벤트
+            canvas.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY));
+            window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', onEnd);
+
+            // 터치 이벤트 (모바일 지원)
+            canvas.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    onStart(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: true });
+
+            window.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 1) {
+                    onMove(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: true });
+
+            window.addEventListener('touchend', onEnd);
+
+            // 카드 이전/다음 버튼
+            document.getElementById('prev-stadium-btn').addEventListener('click', () => {
+                selectStadium(currentStadiumIndex - 1, true);
+            });
+            document.getElementById('next-stadium-btn').addEventListener('click', () => {
+                selectStadium(currentStadiumIndex + 1, true);
+            });
+
+            // 내비게이션 드로어 토글
+            const drawer = document.getElementById('nav-drawer');
+            document.getElementById('menu-toggle-btn').addEventListener('click', () => {
+                drawer.classList.remove('hidden');
+                drawer.classList.add('flex');
+            });
+            document.getElementById('menu-close-btn').addEventListener('click', () => {
+                drawer.classList.add('hidden');
+                drawer.classList.remove('flex');
+            });
+            document.querySelectorAll('.nav-jump-link').forEach(link => {
+                link.addEventListener('click', () => {
+                    drawer.classList.add('hidden');
+                    drawer.classList.remove('flex');
+                });
+            });
+        }
+
+        /**
+         * 창 크기 조절 시 캔버스 반응형 리사이즈
+         */
+        function onWindowResize() {
+            const wrapper = document.getElementById('globe-wrapper');
+            if (!wrapper || !renderer || !camera) return;
+
+            const width = wrapper.clientWidth;
+            const height = wrapper.clientHeight;
+
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        }
+
+        /**
+         * 스크롤 위치에 따라 현재 섹션 감지 및 지구본 테마 자동 전환
+         */
+        function setupScrollObserver() {
+            const sections = document.querySelectorAll('section[data-category]');
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const cat = entry.target.getAttribute('data-category');
+                        const idx = entry.target.getAttribute('data-index');
+                        
+                        // 우측 하단 캡션 업데이트
+                        const captionTitle = document.getElementById('globe-caption-title');
+                        if (idx === '01') captionTitle.textContent = '역대 FIFA 월드컵 개최 구장';
+                        if (idx === '02') captionTitle.textContent = '유럽 5대 빅리그 명문 홈구장';
+                        if (idx === '03') captionTitle.textContent = '전설의 챔스 결승전 무대';
+
+                        // 해당 섹션 대표 구장으로 부드럽게 포커스 이동
+                        if (cat === 'worldcup') focusStadiumById('seoul');
+                        if (cat === 'europe') focusStadiumById('tottenham');
+                        if (cat === 'finals') focusStadiumById('wembley');
+                    }
+                });
+            }, { threshold: 0.55 });
+
+            sections.forEach(sec => observer.observe(sec));
+        }
+
+        /**
+         * 메인 3D 애니메이션 루프
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (autoRotate && !isDragging) {
+                targetRotation.y += 0.002;
+            }
+
+            // 부드러운 감속 보간(Lerp) 회전 적용
+            globeGroup.rotation.y += (targetRotation.y - globeGroup.rotation.y) * 0.08;
+            globeGroup.rotation.x += (targetRotation.x - globeGroup.rotation.x) * 0.08;
+
+            globeGroup.updateMatrixWorld();
+            updatePinsPosition();
+
+            renderer.render(scene, camera);
+        }
+
+        // Window Load 시점에 초기화 및 루프 시작
+        window.onload = function () {
+            initGlobe();
+            selectStadium(0, true);
+            setupScrollObserver();
+            animate();
+        };
+    </script>
+</body>
+</html>
